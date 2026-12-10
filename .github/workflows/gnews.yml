@@ -37,11 +37,6 @@ jobs:
         with:
           repository: akashin0730/construction-db
           path: _public
-          sparse-checkout: |
-            scripts
-            public/data/groups.json
-            public/data/companies_construction.parquet
-          sparse-checkout-cone-mode: false
 
       - name: 前回までのデータ
         run: |
@@ -72,6 +67,15 @@ jobs:
         if: env.MODE != 'skip'
         run: |
           if [ "$MODE" = daily ]; then python scripts/gnews.py daily; else python scripts/gnews.py backfill --minutes 100; fi
+
+      - name: 取得した記録を先に置く（名寄せで失敗しても取得分を失わない）
+        if: env.MODE != 'skip' && always()
+        run: |
+          cd build
+          [ -f gnews_raw.jsonl ] || exit 0
+          gzip -kf gnews_raw.jsonl
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "最新データ" --notes "Google News の見出しとリンク（個人用）" --latest=false
+          gh release upload "$TAG" --clobber gnews_raw.jsonl.gz $(ls gnews_progress.json 2>/dev/null)
 
       - name: 名寄せ・テーマ付け
         if: env.MODE != 'skip'

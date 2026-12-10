@@ -227,8 +227,8 @@ def cmd_build():
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
-    d = sub.add_parser("daily"); d.add_argument("--interval", type=float, default=8)
-    b = sub.add_parser("backfill"); b.add_argument("--minutes", type=float, default=100); b.add_argument("--interval", type=float, default=8)
+    d = sub.add_parser("daily"); d.add_argument("--interval", type=float, default=10)
+    b = sub.add_parser("backfill"); b.add_argument("--minutes", type=float, default=100); b.add_argument("--interval", type=float, default=10)
     sub.add_parser("build")
     x = ap.parse_args()
     if x.cmd == "daily":
