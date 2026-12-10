@@ -18,6 +18,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: gnews
@@ -87,3 +88,11 @@ jobs:
           cd build
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "最新データ" --notes "Google News の見出しとリンク（個人用）" --latest=false
           gh release upload "$TAG" --clobber gnews_raw.jsonl.gz gnews_articles.parquet gnews_stats.json $(ls gnews_company.parquet gnews_progress.json 2>/dev/null)
+
+      - name: 過去分が残っていればすぐ次を動かす（schedule が遅れても止まらないように）
+        if: env.MODE == 'backfill' && success()
+        run: |
+          LEFT=$(python3 -c "import json,datetime as d;p=json.load(open('build/gnews_progress.json'));n=(d.date.today()-d.timedelta(days=7)).isoformat();print(sum(1 for v in p.values() if v<n))")
+          N=$(python3 -c "import json;print(len(json.load(open('build/gnews_progress.json'))))")
+          echo "progress: $N 語に着手、未了 $LEFT"
+          if [ "$LEFT" != 0 ] || [ "$N" -lt 77 ]; then gh workflow run gnews.yml -f mode=backfill; fi
