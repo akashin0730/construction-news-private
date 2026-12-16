@@ -1,0 +1,9 @@
+{
+  "_説明": "収集の見張り（construction-db の scripts/health.py をそのまま使う）が見るもの。データは Releases から build/ に落として見る。",
+  "sources": [
+    {"id": "gnews", "name": "Google News（非公開）", "group": "ニュース", "workflow": "gnews.yml",
+     "count": {"parquet": "gnews_articles.parquet"},
+     "fresh": {"parquet": "gnews_articles.parquet", "col": "date", "max_age_days": 3},
+     "rate": {"parquet": "gnews_articles.parquet", "col": "date", "min_weekly": 50}}
+  ]
+}

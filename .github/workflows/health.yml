@@ -1,0 +1,55 @@
+name: 収集の見張り
+
+# Google News の収集が止まった・壊れたことに気づけるようにする。
+# 見張りの仕組みは公開リポジトリ construction-db の scripts/health.py をそのまま使い、見るものはこのリポジトリの
+# scripts/health_sources.json に書く。異常があればこのリポジトリに Issue（ラベル「収集の異常」）を開き、直ったら閉じる。
+# 結果（health.json・health_history.json）は公開サイトには出さず、このリポジトリの Releases（data-latest）に置く。
+on:
+  schedule:
+    - cron: "40 22 * * *"     # 7:40 JST（毎朝の直近分 7:30 のあと）
+  workflow_run:
+    workflows: ["Google News の収集"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  actions: read
+
+concurrency:
+  group: health
+  cancel-in-progress: false
+
+jobs:
+  check:
+    # 過去分の取り込み中は3時間ごとに動くので、失敗したときだけ見る（定時と手動はいつも）
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: data-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: akashin0730/construction-db
+          path: _public
+          sparse-checkout: scripts
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet "duckdb>=1.1"
+      - name: データと前回の見張りの記録（Releases）
+        run: |
+          mkdir -p build
+          gh release download "$TAG" --dir build --pattern gnews_articles.parquet
+          gh release download "$TAG" --dir build --pattern health_history.json || echo "見張りは初回"
+      - name: 見張る（異常があれば Issue）
+        run: |
+          python _public/scripts/health.py --config scripts/health_sources.json --data build --logs build \
+            --workflows .github/workflows --out build/health.json --history build/health_history.json \
+            --repo "$GITHUB_REPOSITORY" --site "" --issue
+      - name: 見張りの記録を Releases に置く
+        run: gh release upload "$TAG" --clobber build/health.json build/health_history.json
