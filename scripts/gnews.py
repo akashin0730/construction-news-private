@@ -5,6 +5,7 @@
 
   python scripts/gnews.py daily                    # 各語の直近2日
   python scripts/gnews.py backfill --minutes 100   # 過去分（2012年〜）を少しずつ。進み具合は build/gnews_progress.json
+  python scripts/gnews.py deep [--theme ai]        # テーマの深掘り: その曜日のテーマ（公開側 ontology/deep.yaml の gnews）を直近8日、1日ずつ
   python scripts/gnews.py build                    # 名寄せ・テーマ付けして Parquet
 
 Google 側の制限（429）に当たらないよう 1回ごとに間を空け、429 が続いたらその回は止めて次回に続ける。
@@ -129,6 +130,42 @@ def cmd_daily(interval: float):
     log(f"直近分 {n} 件（{c.calls} 回）")
 
 
+WD = "月火水木金土日"
+
+
+def deep_plans(theme: str | None) -> list[dict]:
+    """公開リポジトリの ontology.json（ontology/deep.yaml から作られる）にある深掘りの計画"""
+    o = json.loads((PUB / "public" / "data" / "ontology.json").read_text(encoding="utf-8"))
+    plans = (o.get("deep") or {}).get("plan") or []
+    if theme:
+        return [p for p in plans if p["theme"] == theme]
+    w = WD[now().date().weekday()]
+    return [p for p in plans if p.get("day") == w]
+
+
+def cmd_deep(theme: str | None, days: int, interval: float):
+    """その日のテーマの語を、直近 days 日について1日ずつ探す（1回100件の上限に当たりにくくし、毎日の直近2日より深く拾う）"""
+    restore()
+    plans = deep_plans(theme)
+    if not plans:
+        log("今日は深掘りするテーマが無い（週のまとめの日）")
+        return
+    c, n = Client(interval), 0
+    today = now().date()
+    try:
+        for p in plans:
+            m = 0
+            for q in p.get("gnews") or []:
+                for i in range(days, 0, -1):
+                    a, b = today - dt.timedelta(days=i), today - dt.timedelta(days=i - 1)
+                    m += append(parse(c.get(f"{q} after:{a.isoformat()} before:{b.isoformat()}"), q, p["theme"]))
+            log(f"深掘り {p['theme']}: {len(p.get('gnews') or [])} 語 → {m} 件")
+            n += m
+    except Limited:
+        log("::warning::429 が続いたので途中で止めた")
+    log(f"深掘り 計 {n} 件（{c.calls} 回）")
+
+
 def windows(a: dt.date, b: dt.date, months: int):
     d = a
     while d < b:
@@ -229,12 +266,15 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("daily"); d.add_argument("--interval", type=float, default=10)
     b = sub.add_parser("backfill"); b.add_argument("--minutes", type=float, default=100); b.add_argument("--interval", type=float, default=10)
+    t = sub.add_parser("deep"); t.add_argument("--theme"); t.add_argument("--days", type=int, default=8); t.add_argument("--interval", type=float, default=10)
     sub.add_parser("build")
     x = ap.parse_args()
     if x.cmd == "daily":
         cmd_daily(x.interval)
     elif x.cmd == "backfill":
         cmd_backfill(x.minutes, x.interval)
+    elif x.cmd == "deep":
+        cmd_deep(x.theme, x.days, x.interval)
     else:
         cmd_build()
 

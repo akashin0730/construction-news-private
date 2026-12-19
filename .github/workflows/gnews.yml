@@ -3,18 +3,24 @@ name: Google News の収集
 # 建設業ニュースの見出しとリンクを Google News の RSS 検索で集める（個人用・非公開。公開サイトには出さない）。
 # - 毎朝: 各語の直近2日
 # - 3時間ごと: 過去分（2012年〜）を100分ずつ。終わったら数十秒で抜ける
+# - 毎朝 8:10: テーマの深掘り。その曜日のテーマ（公開リポジトリの ontology/deep.yaml の gnews）を直近8日、1日ずつ探す
 # 結果はこのリポジトリの Releases「data-latest」に置く（非公開リポジトリなので本人だけが見られる）。
 # 非公開リポジトリの Actions は無料枠（月2,000分）を使う。過去分の取り込み中だけ多めに使う。
 on:
   schedule:
     - cron: "30 22 * * *"    # 7:30 JST 直近分
     - cron: "15 */3 * * *"   # 過去分
+    - cron: "10 23 * * *"    # 8:10 JST テーマの深掘り
   workflow_dispatch:
     inputs:
       mode:
-        description: "daily / backfill"
+        description: "daily / backfill / deep"
         required: false
         default: "backfill"
+      theme:
+        description: "deep のときのテーマ（空なら今日の曜日のテーマ。例 ai）"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -48,7 +54,9 @@ jobs:
         run: |
           MODE="${{ github.event.inputs.mode }}"
           if [ -z "$MODE" ]; then
-            if [ "${{ github.event.schedule }}" = "30 22 * * *" ]; then MODE=daily; else MODE=backfill; fi
+            if [ "${{ github.event.schedule }}" = "30 22 * * *" ]; then MODE=daily
+            elif [ "${{ github.event.schedule }}" = "10 23 * * *" ]; then MODE=deep
+            else MODE=backfill; fi
           fi
           if [ "$MODE" = backfill ] && [ -f build/gnews_progress.json ]; then
             LEFT=$(python3 -c "import json,datetime as d;p=json.load(open('build/gnews_progress.json'));n=(d.date.today()-d.timedelta(days=7)).isoformat();print(sum(1 for v in p.values() if v<n))")
@@ -67,7 +75,9 @@ jobs:
       - name: 取得
         if: env.MODE != 'skip'
         run: |
-          if [ "$MODE" = daily ]; then python scripts/gnews.py daily; else python scripts/gnews.py backfill --minutes 100; fi
+          if [ "$MODE" = daily ]; then python scripts/gnews.py daily
+          elif [ "$MODE" = deep ]; then T="${{ github.event.inputs.theme }}"; python scripts/gnews.py deep ${T:+--theme "$T"}
+          else python scripts/gnews.py backfill --minutes 100; fi
 
       - name: 取得した記録を先に置く（名寄せで失敗しても取得分を失わない）
         if: env.MODE != 'skip' && always()
